@@ -1,0 +1,44 @@
+Заміна Citus на YugabyteDB (чернетка, перевірена юніт-тестами на SQLite — 84/84; на кластері Yugabyte НЕ перевірена)
+
+Що змінено:
+- docker-compose.yml: 3 вузли yb-1..yb-3 (RF=3 за замовчуванням кластера, перевірити у веб-інтерфейсі :15433).
+  Citus-координатор і воркери прибрано.
+- docker-compose.single.yml: один вузол yb-1 (порівняння «1 вузол vs 3»).
+- docker-compose.remote-worker.yml: ВИДАЛЕНО (воркер Citus на іншому ПК; для Yugabyte — окрема задача).
+- docker/citus/: ВИДАЛЕНО.
+- adapters/outbound/yb_cluster.py (НОВИЙ): список вузлів з YB_HOSTS, перевірка, що це YugabyteDB.
+- adapters/outbound/yb_sharding_adapter.py (НОВИЙ): шардинг за tablets, план запитів, map-фаза (один запит до кластера).
+- adapters/outbound/citus_cluster.py, citus_sharding_adapter.py: ВИДАЛЕНО.
+- adapters/outbound/sql_mission_repository.py: без поділу по шардах і без Citus-параметрів; підключення пулу до
+  кількох вузлів через YB_HOSTS; VACUUM — no-op; storage_bytes через pg_total_relation_size.
+- app.py: змінні DATABASE_URL + YB_HOSTS замість CITUS_WORKERS / CITUS_SINGLE_NODE / CITUS_COORDINATOR_HOST.
+- tests: тест старту переписано під YugabyteDB; тест VACUUM — під no-op.
+- Тексти в інтерфейсі, скриптах і коментарях: Citus → YugabyteDB (де було видно користувачу).
+
+Що НЕ зроблено / відкрите:
+1. Перевірити на Docker з YugabyteDB: тег образу, створення користувача space, RF=3, команди yugabyted.
+2. ORM (SQLAlchemy) підключається лише до DATABASE_URL (вузол yb-1). Якщо вимкнути yb-1, пошук і читання
+   за id падатимуть, хоча запис іде далі. Потрібно окреме рішення.
+3. Перевірити назви системних функцій YugabyteDB: yb_servers(), yb_local_tablets, yb_hash_code(),
+   формат partition_key_start/end (yb_hash_bounds у yb_sharding_adapter.py).
+4. Черга по шардах (попередній архів shard_queue) НЕ застосована: у YugabyteDB з RF=3 відключення одного
+   вузла запис не зупиняє. Черга потрібна лише при втраті двох вузлів з трьох — вимога викладачки потребує
+   рішення.
+5. docs/ і README.md ще згадують Citus (не оновлено за вашим проханням).
+6. Вкладка «Шардінг» показує tablets, а не шарди Citus; у RF=3 рядки однакові на всіх вузлах.
+
+
+ВИПРАВЛЕННЯ (17.12.2026)
+1. Застосунок не стартував: перевірка шукала "YugabyteDB" у version(), а там "PostgreSQL ...-YB-...".
+2. Docker: healthcheck без пароля не проходив (YSQL_PASSWORD вмикає автентифікацію) -> PGPASSWORD=space.
+3. Вкладка «Шардінг»: падіння на порожніх bytea-межах tablets; фільтр за поточною БД.
+4. Вимкнений yb-1: ORM тепер теж переходить на інший вузол (пункт 2 «відкритих» закрито).
+5. Генератор: часткова помилка запису падала з AttributeError (failed_by_shard); прибрано залишки черги шардів.
+6. tools.migrate у контейнері писав у вузли YB_HOSTS замість цілі.
+7. Стан вузлів показував 0 tablets, заміри — завжди «1 вузол».
+8. /api/sharding/explain: 503 замість 500; розмір БД NULL більше не викликає помилку.
+9. Вузли в compose: hostname, yb-3 приєднується після yb-2.
+
+Перевірено: 86 тестів; запуск із PostgreSQL + Redis з імітацією системних функцій YugabyteDB.
+НЕ перевірено: справжній кластер YugabyteDB та Elasticsearch у Docker.
+

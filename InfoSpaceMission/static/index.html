@@ -1,0 +1,765 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>InfoSpaceMission</title>
+<style>
+  :root { --bg:#f5f6f8; --card:#fff; --text:#1c2230; --muted:#6a7385; --line:#dfe3ea; --accent:#2f5bea; --err:#c0392b;
+          --good:#1f9d55; --warn:#b26a00;
+          /* серії графіків — перевірена категоріальна палітра (світла тема) */
+          --series-1:#2a78d6; --series-2:#eb6834; --series-3:#1baf7a; --series-4:#eda100;
+          --series-5:#e87ba4; --series-6:#008300; --series-7:#6250d6; --series-8:#e34948; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#12151c; --card:#1b2029; --text:#e6e9f0; --muted:#98a1b3; --line:#2b3240; --accent:#6c8cff; --err:#ff7b6b;
+            --good:#3ecf7d; --warn:#f0a040;
+            --series-1:#3987e5; --series-2:#d95926; --series-3:#199e70; --series-4:#c98500;
+            --series-5:#d55181; --series-6:#0ca30c; --series-7:#9085e9; --series-8:#e66767; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.4 system-ui,sans-serif; background:var(--bg); color:var(--text); }
+  header { background:var(--card); border-bottom:1px solid var(--line); padding:12px 16px; display:flex; flex-wrap:wrap; gap:16px; align-items:center; justify-content:space-between; }
+  h1 { font-size:18px; margin:0; }
+  .stats { display:flex; gap:20px; flex-wrap:wrap; align-items:center; }
+  .stat b { font-size:18px; font-variant-numeric:tabular-nums; }
+  .stat span { color:var(--muted); font-size:12px; display:block; }
+  .slider { display:flex; flex-direction:column; font-size:12px; color:var(--muted); }
+  .slider input { width:200px; }
+  nav { display:flex; gap:4px; padding:8px 16px 0; border-bottom:1px solid var(--line); overflow-x:auto; }
+  nav button { background:none; border:none; padding:8px 14px; cursor:pointer; color:var(--muted); border-bottom:2px solid transparent; font:inherit; white-space:nowrap; }
+  nav button.active { color:var(--accent); border-color:var(--accent); }
+  main { padding:16px; max-width:1100px; margin:0 auto; }
+  .page { display:none; } .page.active { display:block; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:14px; margin-bottom:14px; }
+  form.row { display:flex; flex-wrap:wrap; gap:8px; align-items:end; }
+  label { display:flex; flex-direction:column; font-size:12px; color:var(--muted); gap:2px; }
+  input, select, textarea { font:inherit; padding:6px 8px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--text); }
+  button.btn { padding:7px 14px; border:none; border-radius:6px; background:var(--accent); color:#fff; cursor:pointer; font:inherit; }
+  button.btn.secondary { background:none; color:var(--text); border:1px solid var(--line); }
+  button:disabled { opacity:.5; cursor:default; }
+  .table-wrap { overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; }
+  th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); white-space:nowrap; }
+  th { color:var(--muted); font-size:12px; font-weight:600; }
+  tbody tr { cursor:pointer; } tbody tr:hover { background:var(--bg); }
+  .pager { display:flex; gap:10px; align-items:center; margin-top:10px; color:var(--muted); }
+  .error { color:var(--err); font-size:13px; margin-top:6px; }
+  .placeholder { color:var(--muted); text-align:center; padding:40px 0; }
+  dl { display:grid; grid-template-columns:max-content 1fr; gap:4px 14px; margin:0; }
+  dt { color:var(--muted); } dd { margin:0; }
+  /* ---- Пошук (п. 15) ---- */
+  .search-layout { display:grid; grid-template-columns:minmax(0,1fr) 280px; gap:14px; align-items:start; }
+  @media (max-width: 800px) { .search-layout { grid-template-columns:1fr; } }
+  .search-meta { display:flex; gap:10px; align-items:center; color:var(--muted); font-size:13px; margin-bottom:10px; flex-wrap:wrap; }
+  .badge { display:inline-block; padding:2px 8px; border-radius:10px; font-size:12px; font-weight:600; letter-spacing:.02em; }
+  .badge.hit { background:#1f9d5522; color:#1f9d55; } .badge.miss { background:#d9822b22; color:#d9822b; }
+  .badge.found { background:#1f9d5522; color:#1f9d55; } .badge.empty { background:var(--line); color:var(--muted); }
+  .hit-card { padding:10px 0; border-bottom:1px solid var(--line); } .hit-card:last-child { border-bottom:none; }
+  .hit-card h4 { margin:0 0 2px; font-size:15px; } .hit-card h4 a { color:var(--accent); text-decoration:none; cursor:pointer; }
+  .hit-sub { color:var(--muted); font-size:12px; margin-bottom:4px; }
+  .snippet { font-size:13px; margin:2px 0; } .snippet mark { background:#ffd54a66; color:inherit; padding:0 1px; border-radius:2px; }
+  #recent-list { list-style:none; margin:0; padding:0; } #recent-list li { padding:6px 0; border-bottom:1px solid var(--line); cursor:pointer; font-size:13px; }
+  #recent-list li:hover { color:var(--accent); } .recent-q { display:flex; justify-content:space-between; gap:6px; }
+  .recent-sub { color:var(--muted); font-size:11px; }
+  /* ---- Шардінг / Map-Reduce (п. 13–14) ---- */
+  .bar-row { display:grid; grid-template-columns:minmax(90px,150px) 1fr minmax(70px,max-content); gap:8px; align-items:center; font-size:13px; margin:4px 0; }
+  .bar { height:14px; background:var(--accent); border-radius:3px; min-width:2px; }
+  .bar-track { background:var(--bg); border-radius:3px; }
+  pre.plan { background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:8px; font-size:12px; overflow-x:auto; white-space:pre; margin:6px 0 12px; }
+  .task { font-weight:600; } .ok { color:#1f9d55; font-weight:600; } .bad { color:var(--err); font-weight:600; }
+  .grid-2 { display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:10px; }
+  td.num, th.num { text-align:right; font-variant-numeric:tabular-nums; }
+  table.static tbody tr { cursor:default; }
+  /* ---- Навантаження / відмовостійкість ---- */
+  .state { display:inline-flex; align-items:center; gap:5px; padding:2px 9px; border-radius:10px; font-size:12px; font-weight:600; }
+  .state::before { content:''; width:7px; height:7px; border-radius:50%; background:currentColor; }
+  .state.running, .state.up { color:var(--good); background:color-mix(in srgb, var(--good) 14%, transparent); }
+  .state.paused { color:var(--muted); background:var(--line); }
+  .state.retrying, .state.down { color:var(--err); background:color-mix(in srgb, var(--err) 14%, transparent); }
+  .kv { display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:10px; margin:10px 0; }
+  .kv div { background:var(--bg); border-radius:6px; padding:8px 10px; }
+  .kv b { display:block; font-size:18px; font-variant-numeric:tabular-nums; }
+  .kv span { color:var(--muted); font-size:12px; }
+  fieldset { border:1px solid var(--line); border-radius:6px; padding:8px 10px; display:flex; flex-wrap:wrap; gap:8px; align-items:end; margin:0; }
+  legend { color:var(--muted); font-size:12px; padding:0 4px; }
+  label.inline { flex-direction:row; align-items:center; gap:6px; font-size:13px; color:var(--text); }
+  .hint { color:var(--muted); font-size:12px; margin:6px 0 0; }
+  code, .cmd { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px; }
+  .cmd { display:block; background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:6px 8px; margin:4px 0; white-space:pre-wrap; word-break:break-all; }
+  .chart { position:relative; }
+  .chart svg { display:block; width:100%; height:auto; touch-action:none; }
+  .chart .grid { stroke:var(--line); stroke-width:1; }
+  .chart .axis { stroke:var(--muted); stroke-width:1; }
+  .chart .tick { fill:var(--muted); font-size:11px; font-variant-numeric:tabular-nums; }
+  .chart .line { fill:none; stroke-width:2; stroke-linejoin:round; stroke-linecap:round; }
+  .chart .hair { stroke:var(--muted); stroke-width:1; }
+  .chart .dot { stroke:var(--card); stroke-width:2; }
+  .chart-tip { position:absolute; pointer-events:none; background:var(--card); border:1px solid var(--line); border-radius:6px; padding:6px 8px; font-size:12px; box-shadow:0 2px 8px #0002; white-space:nowrap; }
+  .chart-tip .tip-x { color:var(--muted); margin-bottom:2px; }
+  .sw { display:inline-block; width:12px; height:3px; border-radius:2px; margin-right:6px; vertical-align:middle; }
+  .sw.dash { height:0; border-top:2px dashed; }
+  .legend { display:flex; flex-wrap:wrap; gap:4px 14px; font-size:12px; color:var(--muted); margin-top:4px; }
+  .chart-empty { color:var(--muted); text-align:center; padding:50px 0; font-size:13px; }
+  .chart-title { font-size:13px; font-weight:600; margin:14px 0 2px; }
+  .chart-sub { color:var(--muted); font-size:12px; margin:0 0 4px; }
+  .result { margin-top:10px; font-size:13px; }
+  .danger { background:var(--err) !important; }
+  .events { list-style:none; margin:0; padding:0; font-size:13px; max-height:320px; overflow-y:auto; }
+  .events li { padding:6px 0; border-bottom:1px solid var(--line); display:grid; grid-template-columns:70px 1fr; gap:8px; }
+  .events time { color:var(--muted); font-variant-numeric:tabular-nums; }
+  .events .warn { color:var(--err); } .events .ok { color:var(--good); }
+  .steps { margin:6px 0; padding-left:20px; font-size:13px; } .steps li { margin:6px 0; }
+  .big-check { font-size:20px; font-weight:700; }
+</style>
+</head>
+<body>
+<header>
+  <h1>InfoSpaceMission</h1>
+  <div class="stats">
+    <div class="stat"><b id="stat-total">–</b><span>рядків у БД</span></div>
+    <div class="stat"><b id="stat-rate">–</b><span>записано рядків/с</span></div>
+    <div class="stat"><b id="stat-size">–</b><span>розмір БД (усі вузли)</span></div>
+    <div class="stat"><span id="stat-state" class="state paused">–</span><span id="stat-pending">генератор</span></div>
+  </div>
+</header>
+
+<!-- Спільний каркас. Щоб додати сторінку: 1) кнопка в <nav> з data-tab="id"; 2) <section class="page" id="tab-id"> нижче. -->
+<nav id="tabs">
+  <button data-tab="missions" class="active">Місії</button>
+  <button data-tab="search">Пошук</button>
+  <button data-tab="sharding">Шардінг / Map-Reduce</button>
+  <button data-tab="load">Навантаження</button>
+  <button data-tab="resilience">Відмовостійкість</button>
+</nav>
+
+<main>
+  <section class="page active" id="tab-missions">
+    <div class="card">
+      <form id="filter-form" class="row">
+        <label>Тіло <input name="body" placeholder="mars"></label>
+        <label>Тип
+          <select name="type"><option value="">усі</option><option>ROVER</option><option>ORBITER</option><option>LANDER</option><option>CREWED</option><option>PROBE</option></select>
+        </label>
+        <label>Статус
+          <select name="status"><option value="">усі</option><option>PLANNED</option><option>ACTIVE</option><option>COMPLETED</option><option>FAILED</option></select>
+        </label>
+        <label>Рік від <input name="year_from" type="number" style="width:90px"></label>
+        <label>Рік до <input name="year_to" type="number" style="width:90px"></label>
+        <button class="btn" type="submit">Шукати</button>
+        <button class="btn secondary" type="reset" id="reset">Скинути</button>
+      </form>
+    </div>
+
+    <div class="card">
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Назва</th><th>Тип</th><th>Статус</th><th>Агентство</th><th>Тіло</th><th>Рік</th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+      <div class="pager">
+        <button class="btn secondary" id="prev">←</button>
+        <span id="page-info"></span>
+        <button class="btn secondary" id="next">→</button>
+      </div>
+    </div>
+
+    <div class="card" id="detail" hidden>
+      <div style="display:flex;justify-content:space-between;gap:8px;align-items:center">
+        <h3 style="margin:0" id="detail-title"></h3>
+        <button class="btn secondary" id="detail-delete">Видалити місію</button>
+      </div>
+      <dl id="detail-body"></dl>
+      <h4 style="margin:14px 0 6px">Схожі місії</h4>
+      <ul id="detail-recs" style="margin:0;padding-left:18px"></ul>
+    </div>
+
+    <div class="card">
+      <h3 style="margin-top:0">Додати місію</h3>
+      <form id="add-form" class="row">
+        <label>Назва <input name="name" required></label>
+        <label>Тип
+          <select name="type"><option>ROVER</option><option>ORBITER</option><option>LANDER</option><option>CREWED</option><option>PROBE</option></select>
+        </label>
+        <label>Статус
+          <select name="status"><option>PLANNED</option><option>ACTIVE</option><option>COMPLETED</option><option>FAILED</option></select>
+        </label>
+        <label>Агентство <input name="agency_id" required style="width:110px"></label>
+        <label>Тіло <input name="celestial_body_id" required style="width:110px"></label>
+        <label>Рік запуску <input name="launch_year" type="number" min="1950" max="2100" required style="width:100px"></label>
+        <label>Опис <input name="description"></label>
+        <label style="flex:1 1 100%">Звіт (англ., для повнотекстового пошуку)
+          <textarea name="report" rows="2" placeholder="The rover landed near the crater and sampled the soil."></textarea>
+        </label>
+        <button class="btn" type="submit">Додати</button>
+      </form>
+      <div class="error" id="add-error"></div>
+    </div>
+  </section>
+
+  <section class="page" id="tab-search">
+    <div class="card">
+      <form id="search-form" class="row">
+        <label style="flex:1 1 260px">Запит <input name="q" placeholder="landing water ice" autocomplete="off"></label>
+        <label>Тіло <input name="body" placeholder="mars" style="width:100px"></label>
+        <label>Тип
+          <select name="type"><option value="">усі</option><option>ROVER</option><option>ORBITER</option><option>LANDER</option><option>CREWED</option><option>PROBE</option></select>
+        </label>
+        <label>Статус
+          <select name="status"><option value="">усі</option><option>PLANNED</option><option>ACTIVE</option><option>COMPLETED</option><option>FAILED</option></select>
+        </label>
+        <label>Рік від <input name="year_from" type="number" style="width:90px"></label>
+        <label>Рік до <input name="year_to" type="number" style="width:90px"></label>
+        <button class="btn" type="submit">Шукати</button>
+      </form>
+    </div>
+    <div class="search-layout">
+      <div class="card">
+        <div class="search-meta" id="search-meta">Введіть запит — пошук іде по назві, звіту й опису (Elasticsearch, аналізатор english).</div>
+        <div id="search-results"></div>
+        <div class="pager" id="search-pager" hidden>
+          <button class="btn secondary" id="s-prev">←</button>
+          <span id="s-page-info"></span>
+          <button class="btn secondary" id="s-next">→</button>
+        </div>
+      </div>
+      <div class="card">
+        <h3 style="margin:0 0 8px;font-size:15px">Останні запити</h3>
+        <ul id="recent-list"></ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="page" id="tab-sharding">
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+        <h3 style="margin:0">Розподіл даних по шардах</h3>
+        <div style="display:flex;gap:8px">
+          <button class="btn secondary" id="dist-refresh">Оновити</button>
+          <button class="btn secondary" id="rebalance" title="Перенести частину шардів на нові вузли (напр. воркер на іншому комп'ютері)">Ребалансувати шарди</button>
+        </div>
+      </div>
+      <p class="search-meta" id="dist-meta" style="margin:6px 0 10px"></p>
+      <div id="dist-nodes"></div>
+      <details style="margin-top:10px"><summary style="cursor:pointer;color:var(--muted)">Усі шарди</summary>
+        <div class="table-wrap"><table class="static"><thead><tr><th>Шард</th><th>Вузол</th><th class="num">Рядків</th><th class="num">Розмір</th></tr></thead>
+        <tbody id="dist-shards"></tbody></table></div>
+      </details>
+    </div>
+
+    <div class="card">
+      <form id="explain-form" class="row">
+        <h3 style="margin:0;flex:1 1 100%">EXPLAIN: один шард чи всі</h3>
+        <label>Небесне тіло <input name="body" value="mars" style="width:120px"></label>
+        <button class="btn" type="submit">Показати план</button>
+      </form>
+      <div id="explain-out" style="margin-top:10px"></div>
+    </div>
+
+    <div class="card">
+      <form id="mr-form" class="row">
+        <h3 style="margin:0;flex:1 1 100%">Map-Reduce напряму по шардах</h3>
+        <label>Задача
+          <select name="job">
+            <option value="decades">Місії та частка успішних за десятиліттями</option>
+            <option value="terms">Топ-20 термінів у звітах за небесними тілами</option>
+          </select>
+        </label>
+        <button class="btn" type="submit" id="mr-run">Запустити</button>
+      </form>
+      <div id="mr-out" style="margin-top:12px"></div>
+    </div>
+  </section>
+  <section class="page" id="tab-load">
+    <div class="card">
+      <h3 style="margin:0 0 8px">Генератор навантаження</h3>
+      <form id="gen-form" class="row">
+        <fieldset>
+          <legend>Режим запису</legend>
+          <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+            <input type="range" id="gen-speed" min="0" max="15" step="1" value="4" style="width:320px">
+            <b id="gen-speed-label" style="min-width:200px">100 рядків/с</b>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Як пише</legend>
+          <label>Розмір пачки <input name="batch_size" type="number" min="10" max="50000" style="width:90px"></label>
+          <label>Паралельних записувачів <input name="writers" type="number" min="1" max="32" style="width:70px"></label>
+          <label class="inline"><input type="checkbox" name="index_search"> Індексувати в Elasticsearch</label>
+        </fieldset>
+        <fieldset>
+          <legend>Бонус: модифікації під навантаженням</legend>
+          <label>UPDATE за id / с <input name="updates_per_second" type="number" min="0" max="50000" style="width:90px"></label>
+          <label>DELETE за id / с <input name="deletes_per_second" type="number" min="0" max="50000" style="width:90px"></label>
+          <label>Масовий UPDATE кожні, с <input name="bulk_update_every_s" type="number" min="0" max="3600" style="width:80px"></label>
+        </fieldset>
+        <button class="btn" type="submit">Застосувати</button>
+      </form>
+      <p class="hint">Без Elasticsearch вимірюється чиста швидкість запису в YugabyteDB; з ним — увесь шлях запису (кожна пачка ще й індексується).
+        Масовий UPDATE (тіло + рік, без ключа розподілу) координатор розсилає на всі шарди — він помітно гальмує запис.</p>
+      <p class="hint" id="gen-lock" hidden><b>Триває замір</b> — налаштування заблоковані, щоб у результаті були саме ті,
+        з якими вимірювали. Після завершення генератор повернеться до попередніх налаштувань.</p>
+      <div class="kv" id="gen-kv"></div>
+      <div class="error" id="gen-error"></div>
+    </div>
+
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+        <h3 style="margin:0">Швидкість запису в часі</h3>
+        <div class="row" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <label class="inline">Вікно
+            <select id="metrics-window">
+              <option value="300">5 хв</option><option value="1800" selected>30 хв</option>
+              <option value="7200">2 год</option><option value="0">усе</option>
+            </select>
+          </label>
+          <button class="btn secondary" id="recount">Перерахувати рядки (count)</button>
+          <a class="btn secondary" href="/api/metrics.csv" style="text-decoration:none;color:var(--text);padding:7px 14px;border-radius:6px">CSV</a>
+        </div>
+      </div>
+      <div class="chart-title">Записано рядків за секунду</div>
+      <p class="chart-sub">Пунктир — задана швидкість генератора (у режимі «максимум» її немає). Точка кожні 2 с.</p>
+      <div id="chart-rate"></div>
+      <div class="grid-2">
+        <div>
+          <div class="chart-title">Час запису однієї пачки в БД, мс</div>
+          <div id="chart-latency"></div>
+        </div>
+        <div>
+          <div class="chart-title">Розмір таблиці на всіх вузлах (дані + індекси)</div>
+          <div id="chart-size"></div>
+        </div>
+      </div>
+      <p class="hint" id="recount-out"></p>
+    </div>
+
+    <div class="card">
+      <h3 style="margin:0 0 8px">Заміри (для звіту)</h3>
+      <form id="bench-form" class="row">
+        <label>Мітка <input name="label" placeholder="3 воркери, без ES" style="width:180px"></label>
+        <label>Тривалість, хв <input name="minutes" type="number" min="1" max="240" value="30" style="width:80px"></label>
+        <label>Режим
+          <select name="mode"><option value="max">максимум</option><option value="rate">фіксована швидкість</option></select>
+        </label>
+        <label>Рядків/с <input name="docs_per_second" type="number" min="1" max="200000" value="5000" style="width:100px"></label>
+        <button class="btn" type="submit" id="bench-start">Почати замір</button>
+        <button class="btn secondary" type="button" id="bench-stop" hidden>Зупинити</button>
+      </form>
+      <p class="hint">Спершу задайте налаштування генератора (Elasticsearch, пачка, модифікації) — на час заміру вони блокуються.
+        Замір перемикає генератор у заданий режим, а після завершення повертає попередні налаштування.
+        «Перше вікно» рахується після розгону (перші секунди, поки генератор набирає швидкість, пропускаються).
+        Результати зберігаються в <code>logs/benchmarks.jsonl</code> разом із топологією кластера, тож прогони на
+        1 вузлі й на 3 воркерах видно в одній таблиці.</p>
+      <div id="bench-current" class="result"></div>
+      <div class="table-wrap" style="margin-top:10px">
+        <table class="static">
+          <thead><tr><th>На графіку</th><th>Початок</th><th>Мітка</th><th>Топологія</th><th class="num">Тривалість</th>
+            <th class="num">Записано</th><th class="num">Середня, р/с</th><th class="num">Перше вікно</th>
+            <th class="num">Останнє вікно</th><th class="num">Зміна</th><th class="num">p95 пачки</th><th class="num">Розмір</th><th></th></tr></thead>
+          <tbody id="bench-rows"></tbody>
+        </table>
+      </div>
+      <div class="chart-title">Порівняння прогонів: рядків/с від початку заміру</div>
+      <div id="chart-bench"></div>
+    </div>
+
+    <div class="card">
+      <h3 style="margin:0 0 8px">Видалення даних</h3>
+      <form id="del-form" class="row">
+        <label>Тіло <input name="body" placeholder="mars" style="width:100px"></label>
+        <label>Тип
+          <select name="type"><option value="">усі</option><option>ROVER</option><option>ORBITER</option><option>LANDER</option><option>CREWED</option><option>PROBE</option></select>
+        </label>
+        <label>Статус
+          <select name="status"><option value="">усі</option><option>PLANNED</option><option>ACTIVE</option><option>COMPLETED</option><option>FAILED</option></select>
+        </label>
+        <label>Рік від <input name="year_from" type="number" style="width:90px"></label>
+        <label>Рік до <input name="year_to" type="number" style="width:90px"></label>
+        <button class="btn secondary" type="button" id="del-preview">Скільки буде видалено?</button>
+        <button class="btn danger" type="submit" id="del-go" disabled>Видалити</button>
+      </form>
+      <div class="result" id="del-out"></div>
+      <div class="row" style="display:flex;gap:8px;align-items:end;flex-wrap:wrap;margin-top:14px">
+        <label>Повне видалення: введіть <b>ВИДАЛИТИ</b> <input id="del-all-confirm" autocomplete="off" style="width:140px"></label>
+        <button class="btn danger" id="del-all" disabled>Видалити все</button>
+        <button class="btn secondary" id="vacuum">VACUUM</button>
+        <button class="btn secondary" id="vacuum-full">VACUUM FULL</button>
+      </div>
+      <p class="hint">Часткове: <code>DELETE … WHERE</code> у YugabyteDB + <code>delete_by_query</code> в Elasticsearch + скидання кешу Redis.
+        Місце на диску після DELETE не зменшується — рядки лише позначаються мертвими; <code>VACUUM</code> дозволяє використати
+        це місце повторно, <code>VACUUM FULL</code> повертає його ОС (але блокує таблицю). Повне: <code>TRUNCATE</code> — місце звільняється одразу.</p>
+      <details><summary style="cursor:pointer;color:var(--muted);font-size:13px">З консолі</summary>
+        <code class="cmd">docker compose exec app python -m tools.data_admin delete --body mars --year-to 1990
+docker compose exec app python -m tools.data_admin delete-all --yes
+docker compose exec app python -m tools.data_admin vacuum [--full]
+docker compose exec yb-1 bin/ysqlsh -h localhost -p 5433 -U space -d space -c "TRUNCATE missions"</code>
+      </details>
+    </div>
+  </section>
+
+  <section class="page" id="tab-resilience">
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+        <h3 style="margin:0">Вузли кластера</h3>
+        <span class="hint" style="margin:0">оновлюється кожні 2 с · пряме підключення до кожного вузла</span>
+      </div>
+      <div class="table-wrap">
+        <table class="static">
+          <thead><tr><th>Вузол</th><th>Роль</th><th>Стан</th><th class="num">Відгук</th><th class="num">Шардів</th><th>З якого часу</th><th>Помилка</th></tr></thead>
+          <tbody id="nodes-rows"></tbody>
+        </table>
+      </div>
+      <div class="kv" id="res-gen"></div>
+    </div>
+
+    <div class="card">
+      <h3 style="margin:0 0 8px">Демонстрація: відключення шарда без втрати даних</h3>
+      <ol class="steps">
+        <li>Увімкніть запис (вкладка «Навантаження», напр. 2000 рядків/с) і натисніть
+          <button class="btn secondary" id="snap">Зафіксувати стан</button></li>
+        <li>Вимкніть вузол: <code class="cmd">docker compose stop yb-2</code>
+          Запис у БД не вдається — пачки лишаються в буфері генератора й повторюються (див. журнал і «У буфері»).
+          Пошук на вкладці «Пошук» працює далі: Elasticsearch — окремий вузол.</li>
+        <li>Через хвилину-дві поверніть вузол: <code class="cmd">docker compose start yb-2</code>
+          Дані вузла лежать на його томі (<code>yb2_data</code>) і повертаються разом із ним; буфер дописується.</li>
+        <li>Коли «У буфері» = 0, натисніть <button class="btn" id="check">Перевірити</button>
+          Очікувано = рядків у знімку + записано після знімка − видалено після знімка; фактично — <code>count(*)</code>.</li>
+      </ol>
+      <p class="hint">Те саме одним скриптом: <code>./scripts/outage_demo.sh yb-2 60</code></p>
+      <div class="result" id="res-out"></div>
+    </div>
+
+    <div class="card">
+      <h3 style="margin:0 0 8px">Журнал подій</h3>
+      <ul class="events" id="events"></ul>
+    </div>
+  </section>
+</main>
+
+<script src="charts.js"></script>
+<script src="load.js"></script>
+<script src="resilience.js"></script>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const PAGE = 10;
+let offset = 0, total = 0, currentParams = new URLSearchParams();
+
+// ---- Вкладки ----
+document.querySelectorAll('#tabs button').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('active', x === b));
+  document.querySelectorAll('.page').forEach(p => p.classList.toggle('active', p.id === 'tab-' + b.dataset.tab));
+}));
+
+// ---- Таблиця ----
+function cell(tr, text) { const td = document.createElement('td'); td.textContent = text; tr.appendChild(td); }
+
+async function loadMissions() {
+  const params = new URLSearchParams(currentParams);
+  params.set('limit', PAGE); params.set('offset', offset);
+  try {
+    const res = await fetch('/api/missions?' + params);
+    if (!res.ok) throw new Error(res.status);
+    const data = await res.json();
+    total = data.total;
+    const tbody = $('rows'); tbody.replaceChildren();
+    for (const m of data.items) {
+      const tr = document.createElement('tr');
+      [m.name, m.type, m.status, m.agency_id, m.celestial_body_id, m.launch_year].forEach(v => cell(tr, v));
+      tr.addEventListener('click', () => showDetail(m.id));
+      tbody.appendChild(tr);
+    }
+    const from = total ? offset + 1 : 0;
+    $('page-info').textContent = `${from}–${Math.min(offset + PAGE, total)} з ${total}`;
+    $('prev').disabled = offset === 0;
+    $('next').disabled = offset + PAGE >= total;
+  } catch (e) {
+    $('page-info').textContent = 'Помилка завантаження';
+  }
+}
+
+$('filter-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  currentParams = new URLSearchParams();
+  for (const [k, v] of new FormData(e.target)) if (v !== '') currentParams.set(k, v);
+  offset = 0; loadMissions();
+});
+$('reset').addEventListener('click', () => setTimeout(() => { currentParams = new URLSearchParams(); offset = 0; loadMissions(); }));
+$('prev').addEventListener('click', () => { offset = Math.max(0, offset - PAGE); loadMissions(); });
+$('next').addEventListener('click', () => { offset += PAGE; loadMissions(); });
+
+// ---- Картка місії ----
+async function showDetail(id) {
+  const res = await fetch('/api/missions/' + encodeURIComponent(id) + '/details');
+  if (!res.ok) return;
+  const m = await res.json();
+  $('detail-title').textContent = m.name;
+  const dl = $('detail-body'); dl.replaceChildren();
+  // Повні назви з довідників (ORM-зв'язки місії); немає в довіднику — лишається код
+  if (m.agency) m.agency_id = `${m.agency.id} — ${m.agency.name} (${m.agency.country})`;
+  if (m.celestial_body) m.celestial_body_id = `${m.celestial_body.name} (${m.celestial_body.kind})`;
+  const labels = { type:'Тип', status:'Статус', agency_id:'Агентство', celestial_body_id:'Тіло', launch_year:'Рік запуску', description:'Опис', report:'Звіт', id:'ID' };
+  for (const [k, label] of Object.entries(labels)) {
+    const dt = document.createElement('dt'); dt.textContent = label;
+    const dd = document.createElement('dd'); dd.textContent = m[k] || '–';
+    dl.append(dt, dd);
+  }
+  $('detail').hidden = false;
+  $('detail-delete').onclick = async () => {
+    const res = await fetch('/api/missions/' + encodeURIComponent(id), { method: 'DELETE' });
+    if (res.ok) { $('detail').hidden = true; loadMissions(); refreshStats(); }
+  };
+  $('detail').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  loadRecommendations(id);
+}
+
+// ---- Схожі місії (Elasticsearch + кеш Redis) ----
+async function loadRecommendations(id) {
+  const ul = $('detail-recs'); ul.replaceChildren();
+  try {
+    const res = await fetch('/api/missions/' + encodeURIComponent(id) + '/recommendations');
+    if (!res.ok) throw new Error(res.status);
+    const recs = await res.json();
+    if (!recs.length) { const li = document.createElement('li'); li.textContent = '–'; ul.appendChild(li); }
+    for (const r of recs) {
+      const li = document.createElement('li');
+      const a = document.createElement('a'); a.href = '#'; a.textContent = r.name;
+      a.addEventListener('click', (e) => { e.preventDefault(); showDetail(r.mission_id); });
+      const why = document.createElement('span'); why.style.color = 'var(--muted)'; why.textContent = ' — ' + r.similarity_reason;
+      li.append(a, why); ul.appendChild(li);
+    }
+  } catch (_) {
+    const li = document.createElement('li'); li.textContent = 'Не вдалося завантажити'; ul.appendChild(li);
+  }
+}
+
+// ---- Додавання місії ----
+$('add-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  $('add-error').textContent = '';
+  const body = Object.fromEntries(new FormData(e.target));
+  body.launch_year = Number(body.launch_year);
+  const res = await fetch('/api/missions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (!res.ok) {
+    let msg = 'Помилка ' + res.status;
+    try { const j = await res.json(); if (Array.isArray(j.detail)) msg = j.detail.map(d => d.loc.slice(1).join('.') + ': ' + d.msg).join('; '); } catch (_) {}
+    $('add-error').textContent = msg;
+    return;
+  }
+  e.target.reset();
+  currentParams = new URLSearchParams(); offset = 0;   // нова місія має найбільший рік лише за збігом — показуємо з початку
+  loadMissions(); refreshStats();
+});
+
+// ---- Статистика в шапці (раз на 2 с) ----
+// Кількість рядків — лічильник застосунку (без count(*) щосекунди: на десятках ГБ він сам навантажував би БД)
+const STATE_UA = { running: 'пише', paused: 'пауза', retrying: 'повторює запис' };
+async function refreshStats() {
+  try {
+    const s = await (await fetch('/api/stats')).json();
+    // Поки не завершився перший точний count(*) (на великій таблиці — хвилини), число неповне
+    $('stat-total').textContent = s.counted_at ? s.total_documents.toLocaleString('uk') : 'рахується…';
+    $('stat-total').title = s.counting ? 'Іде точний підрахунок (count) — запис при цьому не зупиняється' : '';
+    $('stat-rate').textContent = Math.round(s.insert_rate).toLocaleString('uk');
+    $('stat-size').textContent = Charts.fmtBytes(s.db_size_bytes);
+    const st = $('stat-state'); st.className = 'state ' + s.generator_state; st.textContent = STATE_UA[s.generator_state] || s.generator_state;
+    $('stat-pending').textContent = s.pending ? `у буфері ${s.pending.toLocaleString('uk')}` : 'генератор';
+  } catch (_) {}
+}
+setInterval(refreshStats, 2000);
+
+loadMissions(); refreshStats();
+// ================= Пошук (п. 15): Elasticsearch + кеш Redis =================
+const S_PAGE = 10;
+let sParams = null, sOffset = 0, sTotal = 0;
+
+function el(tag, attrs = {}, text) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+async function runSearch() {
+  const params = new URLSearchParams(sParams);
+  params.set('limit', S_PAGE); params.set('offset', sOffset);
+  const meta = $('search-meta'), box = $('search-results');
+  try {
+    const res = await fetch('/api/search?' + params);
+    if (!res.ok) throw new Error(res.status);
+    const data = await res.json();
+    sTotal = data.total;
+    meta.replaceChildren(
+      el('span', { class: 'badge ' + (data.cache === 'HIT' ? 'hit' : 'miss') }, data.cache),
+      el('span', {}, `${data.took_ms.toLocaleString('uk')} мс`),
+      el('span', {}, `· знайдено ${data.total.toLocaleString('uk')}`));
+    box.replaceChildren();
+    if (!data.items.length) box.appendChild(el('div', { class: 'placeholder' }, 'Нічого не знайдено'));
+    for (const h of data.items) {
+      const m = h.mission, card = el('div', { class: 'hit-card' }), title = el('h4');
+      const a = el('a', { href: '#' });
+      // фрагменти з ES уже HTML-екрановані (encoder: html) — безпечно вставляти як HTML
+      if (h.highlights.name) a.innerHTML = h.highlights.name[0]; else a.textContent = m.name;
+      a.addEventListener('click', (e) => { e.preventDefault(); openMission(m.id); });
+      title.appendChild(a);
+      card.append(title, el('div', { class: 'hit-sub' }, `${m.type} · ${m.status} · ${m.agency_id} · ${m.celestial_body_id} · ${m.launch_year}`));
+      const frags = [...(h.highlights.report || []), ...(h.highlights.description || [])];
+      if (frags.length) for (const f of frags) { const p = el('p', { class: 'snippet' }); p.innerHTML = '… ' + f + ' …'; card.appendChild(p); }
+      else if (m.report) card.appendChild(el('p', { class: 'snippet' }, m.report.slice(0, 160) + (m.report.length > 160 ? '…' : '')));
+      box.appendChild(card);
+    }
+    $('search-pager').hidden = data.total <= S_PAGE;
+    $('s-page-info').textContent = `${data.total ? sOffset + 1 : 0}–${Math.min(sOffset + S_PAGE, data.total)} з ${data.total}`;
+    $('s-prev').disabled = sOffset === 0;
+    $('s-next').disabled = sOffset + S_PAGE >= data.total;
+  } catch (e) {
+    meta.textContent = 'Помилка пошуку';
+  }
+  loadRecent();
+}
+
+async function loadRecent() {
+  const ul = $('recent-list');
+  try {
+    const items = await (await fetch('/api/search/recent?limit=20')).json();
+    ul.replaceChildren();
+    if (!items.length) ul.appendChild(el('li', { style: 'cursor:default;color:var(--muted)' }, 'Ще немає запитів'));
+    for (const r of items) {
+      const li = el('li'), row = el('div', { class: 'recent-q' });
+      row.append(el('span', {}, r.query || '(без тексту)'),
+                 el('span', { class: 'badge ' + (r.status === 'Знайдено' ? 'found' : 'empty') }, r.status));
+      const f = Object.entries(r.filters).map(([k, v]) => `${k}=${v}`).join(', ');
+      li.append(row, el('div', { class: 'recent-sub' },
+        `${r.total} · ${r.cache}${f ? ' · ' + f : ''} · ${new Date(r.at).toLocaleTimeString('uk')}`));
+      li.addEventListener('click', () => {
+        const form = $('search-form'); form.reset();
+        form.q.value = r.query;
+        for (const [k, v] of Object.entries(r.filters)) if (form[k]) form[k].value = typeof v === 'string' && form[k].tagName === 'SELECT' ? v.toUpperCase() : v;
+        form.requestSubmit();
+      });
+      ul.appendChild(li);
+    }
+  } catch (_) {}
+}
+
+$('search-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  sParams = new URLSearchParams();
+  for (const [k, v] of new FormData(e.target)) if (v !== '') sParams.set(k, v);
+  sOffset = 0; runSearch();
+});
+$('s-prev').addEventListener('click', () => { sOffset = Math.max(0, sOffset - S_PAGE); runSearch(); });
+$('s-next').addEventListener('click', () => { sOffset += S_PAGE; runSearch(); });
+
+// Перехід з результату пошуку до картки місії на вкладці «Місії»
+function openMission(id) {
+  document.querySelector('#tabs button[data-tab="missions"]').click();
+  showDetail(id);
+}
+
+// ================= Шардінг (п. 13) =================
+function bars(container, rows, valueKey, labelFn, suffixFn) {
+  const max = Math.max(1, ...rows.map(r => r[valueKey]));
+  container.replaceChildren();
+  for (const r of rows) {
+    const row = el('div', { class: 'bar-row' }), track = el('div', { class: 'bar-track' });
+    const bar = el('div', { class: 'bar' }); bar.style.width = (100 * r[valueKey] / max) + '%';
+    track.appendChild(bar);
+    row.append(el('span', {}, labelFn(r)), track, el('span', { class: 'num', style: 'text-align:right' }, suffixFn(r)));
+    container.appendChild(row);
+  }
+}
+
+async function loadDistribution() {
+  try {
+    const res = await fetch('/api/sharding/distribution');
+    if (!res.ok) throw new Error(res.status);
+    const d = await res.json();
+    $('dist-meta').textContent = `Ключ розподілу: ${d.distribution_column} · ${d.total_rows.toLocaleString('uk')} рядків · ${d.shards.length} шардів на ${d.nodes.length} вузлах`;
+    bars($('dist-nodes'), d.nodes, 'rows', n => n.node, n => `${n.rows.toLocaleString('uk')} (${d.total_rows ? Math.round(100 * n.rows / d.total_rows) : 0}%)`);
+    const tb = $('dist-shards'); tb.replaceChildren();
+    for (const s of d.shards) {
+      const tr = el('tr');
+      tr.append(el('td', {}, s.shard_id), el('td', {}, s.node), el('td', { class: 'num' }, s.rows.toLocaleString('uk')),
+                el('td', { class: 'num' }, s.size_bytes ? (s.size_bytes / 1024).toFixed(0) + ' КБ' : '–'));
+      tb.appendChild(tr);
+    }
+  } catch (_) { $('dist-meta').textContent = 'Шардінг недоступний (потрібен YugabyteDB або запуск без DATABASE_URL)'; }
+}
+$('dist-refresh').addEventListener('click', loadDistribution);
+$('rebalance').addEventListener('click', async () => {
+  const meta = $('dist-meta');
+  try {
+    const res = await fetch('/api/sharding/rebalance', { method: 'POST' });
+    const r = await res.json();
+    meta.textContent = res.ok ? r.message + ' — натискайте «Оновити», щоб бачити, як шарди переїжджають' : (r.detail || 'Помилка');
+  } catch (_) { meta.textContent = 'Не вдалося запустити ребалансування'; }
+});
+
+$('explain-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const out = $('explain-out'); out.replaceChildren();
+  const res = await fetch('/api/sharding/explain?body=' + encodeURIComponent(e.target.body.value));
+  if (!res.ok) { out.appendChild(el('div', { class: 'error' }, 'Помилка ' + res.status)); return; }
+  for (const p of await res.json()) {
+    const h = el('div'); h.append(el('b', {}, p.label + ': '),
+      el('span', { class: 'task' }, p.task_count === null ? '–' : `Task Count: ${p.task_count}` + (p.task_count === 1 ? ' (один шард)' : '')));
+    out.append(h, el('div', { class: 'recent-sub' }, p.sql), el('pre', { class: 'plan' }, p.plan));
+  }
+});
+
+// ================= Map-Reduce (п. 14) =================
+$('mr-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const out = $('mr-out'); out.replaceChildren(el('div', { class: 'search-meta' }, 'Виконується…'));
+  $('mr-run').disabled = true;
+  try {
+    const res = await fetch('/api/mapreduce/' + e.target.job.value);
+    if (!res.ok) throw new Error(res.status);
+    const r = await res.json();
+    out.replaceChildren();
+    const check = el('div', { class: 'search-meta' });
+    check.append(el('span', { class: r.match ? 'ok' : 'bad' }, r.match ? '✓ збігається з агрегацією через координатор' : '✗ не збігається з координатором'),
+      el('span', {}, `· map (паралельно): ${r.map_ms} мс · reduce: ${r.reduce_ms} мс · координатор: ${r.coordinator_ms} мс`));
+    out.appendChild(check);
+    if (!r.match) out.appendChild(el('p', { class: 'hint' }, 'Розбіжність очікувана, якщо генератор зараз виконує UPDATE/DELETE: зріз за часом вставки фіксує лише нові рядки, а оновлення й видалення змінюють уже наявні між map-фазою і перевіркою. Вимкніть модифікації й запустіть ще раз.'));
+
+    out.appendChild(el('h4', { style: 'margin:10px 0 4px' }, 'Внесок кожного шарда (вузла) і час map'));
+    const contrib = el('div'); out.appendChild(contrib);
+    bars(contrib, r.per_node, 'rows', n => n.node, n => `${n.rows.toLocaleString('uk')} · ${n.map_ms} мс`);
+    const shardsLine = el('div', { class: 'recent-sub' }, r.per_node.map(n => `${n.node}: ${n.shard_tables.join(', ')}`).join(' | '));
+    out.appendChild(shardsLine);
+
+    out.appendChild(el('h4', { style: 'margin:14px 0 4px' }, 'Підсумок'));
+    if (r.job === 'decades') {
+      const wrap = el('div', { class: 'table-wrap' }), t = el('table', { class: 'static' });
+      const head = el('tr'); ['Десятиліття', 'Місій', 'Успішних', 'Невдалих', 'Частка успішних'].forEach((h, i) => head.appendChild(el('th', i ? { class: 'num' } : {}, h)));
+      const tb = el('tbody');
+      for (const d of r.result) {
+        const tr = el('tr');
+        tr.append(el('td', {}, d.decade + '-ті'), el('td', { class: 'num' }, d.missions.toLocaleString('uk')),
+          el('td', { class: 'num' }, d.completed.toLocaleString('uk')), el('td', { class: 'num' }, d.failed.toLocaleString('uk')),
+          el('td', { class: 'num' }, d.success_rate === null ? '–' : (100 * d.success_rate).toFixed(1) + '%'));
+        tb.appendChild(tr);
+      }
+      const th = el('thead'); th.appendChild(head); t.append(th, tb); wrap.appendChild(t); out.appendChild(wrap);
+    } else {
+      const grid = el('div', { class: 'grid-2' });
+      for (const [body, terms] of Object.entries(r.result)) {
+        const c = el('div'); c.appendChild(el('b', {}, body));
+        const list = el('div'); bars(list, terms.map(([t, n]) => ({ t, n })), 'n', x => x.t, x => x.n.toLocaleString('uk'));
+        c.appendChild(list); grid.appendChild(c);
+      }
+      out.appendChild(grid);
+    }
+  } catch (err) {
+    out.replaceChildren(el('div', { class: 'error' }, 'Помилка map-reduce: ' + err.message));
+  } finally { $('mr-run').disabled = false; }
+});
+
+// Ліниве завантаження вкладок
+document.querySelector('#tabs button[data-tab="search"]').addEventListener('click', loadRecent);
+document.querySelector('#tabs button[data-tab="sharding"]').addEventListener('click', loadDistribution);
+</script>
+</body>
+</html>

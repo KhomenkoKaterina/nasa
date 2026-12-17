@@ -1,0 +1,150 @@
+# Топологія БД: застосунок -> кластер YugabyteDB (3 вузли, RF=3) + Elasticsearch + Redis.
+# Заміна Citus: шардинг і реплікація роблять самі tablets Yugabyte. Вузол можна вимкнути —
+# запис іде далі, поки живі дві копії з трьох (кворум).
+# Порівняння з одним вузлом — docker-compose.single.yml.
+
+x-yb-node: &yb-node
+  image: ${YB_IMAGE:-yugabytedb/yugabyte:2.25.1.0-b381}
+  restart: unless-stopped
+  # init: true — PID 1 стає мінімальним init, а не самим процесом БД (див. історію healthcheck у проєкті)
+  init: true
+  environment:
+    YSQL_USER: space
+    YSQL_PASSWORD: space
+    YSQL_DB: space
+
+services:
+  # 1. Вузол 1: стартує першим, до нього приєднуються інші
+  yb-1:
+    <<: *yb-node
+    hostname: yb-1
+    command: >
+      bin/yugabyted start
+      --advertise_address=yb-1
+      --base_dir=/home/yugabyte/yb_data
+      --background=false
+    volumes:
+      - yb1_data:/home/yugabyte/yb_data
+    ports:
+      - "5433:5433"     # YSQL (для psql з хоста)
+      - "15433:15433"   # веб-інтерфейс yugabyted (перевірка RF і стану вузлів)
+    healthcheck:
+      test: ["CMD-SHELL", "PGPASSWORD=space bin/ysqlsh -h yb-1 -p 5433 -U space -d space -c 'SELECT 1' >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 10s
+      retries: 60
+      start_period: 30s
+
+  # 2–3. Вузли 2 і 3: приєднуються до вузла 1
+  yb-2:
+    <<: *yb-node
+    hostname: yb-2
+    command: >
+      bin/yugabyted start
+      --advertise_address=yb-2
+      --base_dir=/home/yugabyte/yb_data
+      --join=yb-1
+      --background=false
+    volumes:
+      - yb2_data:/home/yugabyte/yb_data
+    depends_on:
+      yb-1: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "PGPASSWORD=space bin/ysqlsh -h yb-2 -p 5433 -U space -d space -c 'SELECT 1' >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 10s
+      retries: 60
+      start_period: 30s
+
+  yb-3:
+    <<: *yb-node
+    hostname: yb-3
+    command: >
+      bin/yugabyted start
+      --advertise_address=yb-3
+      --base_dir=/home/yugabyte/yb_data
+      --join=yb-1
+      --background=false
+    volumes:
+      - yb3_data:/home/yugabyte/yb_data
+    depends_on:
+      yb-2: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "PGPASSWORD=space bin/ysqlsh -h yb-3 -p 5433 -U space -d space -c 'SELECT 1' >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 10s
+      retries: 60
+      start_period: 30s
+
+  # 4. Пошуковий рушій (Elasticsearch): повнотекстовий пошук і схожі місії
+  elasticsearch:
+    image: elasticsearch:8.11.1
+    restart: unless-stopped
+    # Явне ім'я хоста: Elasticsearch на Docker Desktop не може визначити випадкове ім'я контейнера
+    hostname: elasticsearch
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - action.auto_create_index=-missions*,+*
+      - "ES_JAVA_OPTS=-Xms512m -Xmx512m"
+    volumes:
+      - esdata:/usr/share/elasticsearch/data
+    ports:
+      - "9200:9200"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:9200/_cluster/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+
+  # 5. In-memory кеш (Redis)
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # 6. Застосунок (FastAPI + UI на http://localhost:8000)
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      yb-1: { condition: service_healthy }
+      yb-2: { condition: service_healthy }
+      yb-3: { condition: service_healthy }
+      elasticsearch: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    environment:
+      # Адреса БД. Якщо вузол 1 вимкнути, застосунок переходить на інший вузол зі списку YB_HOSTS
+      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://space:space@yb-1:5433/space}
+      # Вузли для підключення пулу: якщо один вимкнено, застосунок бере інший
+      YB_HOSTS: yb-1:5433,yb-2:5433,yb-3:5433
+      ES_URL: http://elasticsearch:9200
+      REDIS_URL: redis://redis:6379/0
+      SEARCH_CACHE_TTL: "300"
+      TOPOLOGY_NAME: "3 вузли YugabyteDB (RF=3)"
+      BENCHMARK_FILE: /app/logs/benchmarks.jsonl
+      GENERATOR_RATE: "100"
+      GENERATOR_BUFFER: "100000"
+      SPOOL_DIR: /app/spool
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./logs:/app/logs
+      - ./backups:/app/backups
+      - app_spool:/app/spool
+
+volumes:
+  yb1_data:
+  yb2_data:
+  yb3_data:
+  esdata:
+  redisdata:
+  app_spool:
